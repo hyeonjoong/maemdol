@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from maemdol.cli import main
-from maemdol.replay import replay
+from maemdol.replay import replay, steps
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "stuck-session.jsonl"
 
@@ -54,8 +54,10 @@ def test_parallel_calls_are_one_step_and_repeated_records_count_once(tmp_path):
     for i in range(4):
         lines += call(i, message="same")
     lines += [*call(3, message="same"), "not json", "[]", '"text"', '{"type": "user", "message": null}']
-    r = replay(session(tmp_path, *lines))
-    assert r["steps"] == 1 and [f["count"] for f in r["spoken"]] == [4]
+    file = session(tmp_path, *lines)
+    assert [(what, len(calls)) for what, calls in steps(file)] == [("person", 0), ("tools", 4)]
+    r = replay(file)
+    assert r["steps"] == 1 and r["spoken"] == []  # the agent has not seen the first failure yet
 
 
 def test_the_end_of_a_turn_is_shown_once(tmp_path):

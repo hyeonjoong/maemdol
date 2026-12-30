@@ -143,8 +143,10 @@ SETUP = re.compile(r"\s*(?:cd|export|source|\.|set|echo|sleep|mkdir|true|pwd|pri
 RUNNERS = {"uv", "npx", "poetry", "pnpm", "yarn", "npm", "bundle", "sudo", "time", "timeout", "env", "nohup", "command"}
 
 
-# Commands that put other code in place, so that the same error afterwards is a new finding. "git checkout -- file" only undoes an edit.
-MOVES = re.compile(r"\bgit (?:bisect (?:good|bad|old|new|skip|start|run)|(?:checkout|switch|pull|merge|rebase|cherry-pick)\b(?! -- ))")
+# Commands that put other code in place, so that the same error afterwards is a new finding. "git checkout HEAD -- file" only undoes an edit.
+MOVES = re.compile(r"\bgit (?:bisect (?:good|bad|old|new|skip|start|run)|(?:checkout|switch|pull|merge|rebase|cherry-pick)\b(?! HEAD\s|[^&|;\n]* -- ))")
+# What git says when such a command only put files back after an edit, or changed nothing.
+UNMOVED = re.compile(r"^(?:Updated \d+ paths? from|Already up to date|Already on |Current branch .{1,200} is up to date)", re.M)
 # For these, exit code 1 without a word is an answer ("no match", "there are differences") and not a failure.
 ANSWERS = {"grep", "egrep", "fgrep", "rg", "ag", "git grep", "git diff", "diff", "cmp", "test", "[", "pgrep", "which"}
 TARGET = re.compile(r"[\w./\\~:@+-]+\.[A-Za-z]\w{0,9}")

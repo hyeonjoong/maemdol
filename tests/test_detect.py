@@ -1,5 +1,6 @@
 import time
 
+import pytest
 from helpers import bash, edit, pytest_out, read, run
 
 from maemdol.detect import fact, new_state, note, observe
@@ -24,7 +25,8 @@ def test_the_note_names_the_last_three_changes():
         "maemdol: This is the fourth attempt at `pytest` that ends in the same error (AssertionError). "
         'Changes made meanwhile (last three at most): app.py: "rate = 0" became "rate = 1"; app.py: "rate = 1" became "rate = 2"; app.py: "rate = 2" became "rate = 3". '
         "The error is still the same. Before the next attempt, write down what you believe causes the error and run one check that could prove it wrong. "
-        "If you have no such check, stop and ask the person."
+        "If you have no such check, stop and ask the person. "
+        "If this test already failed before your task and is not part of it, go on with your work."
     )
 
 
@@ -205,3 +207,71 @@ def test_odd_input_does_no_harm():
         {"tool_name": "Bash", "tool_input": {"command": None}, "tool_response": None},
     ]
     assert run(odd) == []
+
+
+def fact_of(steps):
+    """The last thing that would be said about these steps. A step is a list of parallel calls."""
+    state, said = new_state(), []
+    for calls in steps:
+        if found := observe(state, calls):
+            said.append(fact(found))
+    return said
+
+
+BAD = "Exit code 1\nValueError: total is wrong"
+
+
+@pytest.mark.parametrize("undo", ["git checkout a.py", "git checkout HEAD -- a.py", "git checkout .", "git checkout -- a.py", "git checkout HEAD a.py", "git pull", "git merge main"])
+def test_undoing_an_edit_or_pulling_nothing_does_not_hide_a_loop(undo):
+    out = "Already up to date." if undo in ("git pull", "git merge main") else "" if "--" in undo or "HEAD" in undo else "Updated 1 path from the index"
+    steps = []
+    for i in range(4):
+        steps += [edit("a.py", "x = 0", f"x = {i + 1}"), bash("python a.py", BAD), bash(undo, out)]
+    assert [k for _, k, _, _ in run(steps)] == ["error"]
+
+
+@pytest.mark.parametrize("move", ["git checkout v1.2", "git checkout HEAD~3", "git checkout -b try", "git checkout main", "git checkout release/2.x", "git pull"])
+def test_other_code_still_starts_the_count_again(move):
+    steps = []
+    for i in range(8):
+        steps += [bash("python a.py", BAD), bash(move, "Switched" + "x" * i + "\nYour branch is up to date with 'origin/main'.")]
+    assert run(steps) == []
+
+
+def test_calls_sent_at_once_count_as_one_attempt():
+    calls = [bash(f"gh issue view {i}", f"Exit code 1\nno issue found with number {i}") for i in range(100, 112)]
+    assert fact_of([calls]) == []
+    assert fact_of([calls] * 4)[0].startswith("This is the fourth attempt at `gh issue`")
+
+
+def test_test_runs_sent_at_once_count_as_one():
+    runs = [bash(f"pytest tests/test_{i}.py", pytest_out(1, 4)) for i in range(8)]
+    assert fact_of([runs]) == []
+    assert fact_of([[bash("pytest", pytest_out(1, 4, f"test_{'ab'[i % 2]}"))] for i in range(8)])
+
+
+def test_the_number_of_attempts_includes_those_that_were_not_counted():
+    steps = [[bash("python a.py", BAD)]]
+    for i in range(3):
+        steps += [[read(f"m{i}.py")], [bash("python a.py", BAD)]]
+    steps += [[bash("python a.py", BAD)]] * 3
+    assert [x.split(" that")[0] for x in fact_of(steps)] == ["This is the seventh attempt at `python a.py`"]
+
+
+def test_the_number_of_failing_tests_is_the_lowest_seen():
+    one, three = pytest_out(1, 9, "test_a"), pytest_out(3, 7, "test_b")
+    said = fact_of([[bash("pytest", x)] for x in (three, one, three, one, three, one, three)])
+    assert any("with no fewer than 1 failing" in x for x in said) and not any("no fewer than 3" in x for x in said)
+
+
+def test_a_plan_read_again_after_each_piece_of_work():
+    steps = []
+    for i in range(10):
+        steps += [read("PLAN.md"), edit(f"m{i}.py", "a", "b")]
+    assert run(steps) == []
+
+
+def test_a_failing_test_that_was_there_before_is_named_in_the_note():
+    known = "If this test already failed before your task and is not part of it, go on with your work."
+    assert known in note({"kind": "error", "level": 1, "count": 4, "name": "pytest", "error": "failure", "tests": 1})
+    assert known not in note({"kind": "error", "level": 1, "count": 4, "name": "make", "error": "failure"})

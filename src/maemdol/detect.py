@@ -105,7 +105,7 @@ def observe(state: dict, calls: list[dict], versions: dict[int, list[str]] | Non
         group = same.program(command) if name in SHELLS else ""
         if group in same.ANSWERS and SILENT_ONE.fullmatch(text):
             broken = False
-        if name in SHELLS and same.MOVES.search(command) and (not broken or "Bisecting:" in text):
+        if name in SHELLS and same.MOVES.search(command) and (not broken and not same.UNMOVED.search(text) or "Bisecting:" in text):
             state["errors"], state["tests"], state["left"] = {}, {}, {}  # other code is in place now
 
         if broken:
@@ -117,7 +117,7 @@ def observe(state: dict, calls: list[dict], versions: dict[int, list[str]] | Non
         if name in EDITS and not broken:
             file = str(given.get("file_path") or given.get("notebook_path") or "")
             state["changes"] = [*state["changes"], [state["step"], describe(name, given)]][-8:]
-            state["reads"] = {k: v for k, v in state["reads"].items() if v[2] != file and v[2]}
+            state["reads"] = {}  # looking at a plan again after each piece of work is fine
             _versions(state, file, (versions or {}).get(place, []), report)
         elif name in SHELLS and not broken:
             if not same.test_counts(text):  # running green tests again, to be sure, is fine
@@ -168,13 +168,16 @@ def _failure(state: dict, name: str, given: dict, what: str, command: str, text:
         state["left"][group] = left
     if counts:
         if new or better or not before:
-            state["tests"][group] = [min(counts[0], before[0]) if before else counts[0], max(counts[1], before[1]) if before else counts[1], 1, state["step"]]
-        else:
+            state["tests"][group] = [min(counts[0], before[0]) if before else counts[0], max(counts[1], before[1]) if before else counts[1], 1, state["step"], state["step"]]
+        elif before[-1] != state["step"]:  # calls sent together are one attempt
             before[2] += 1
-            report("tests", before[2], name=group, tests=counts[0], changes=_since(state, before[3]))
+            before[4:] = [state["step"]]
+            report("tests", before[2], name=group, tests=before[0], changes=_since(state, before[3]))
     full = same.digest(group + key + (same.targets(command) if name in SHELLS else what))
     # count, free passes used, first step, group, line of the error, passes used because it moved down, step of the last attempt
     row = state["errors"].setdefault(full, [0, 0, state["step"], group, 0, 0, 0])
+    if row[6] == state["step"]:
+        return  # sent together with the last one, so the agent has not seen that failure yet
     edited, down = bool(state["changes"]) and state["changes"][-1][0] > row[6], same.place(text)
     lower, row[4], row[6] = 0 < row[4] < down, down, state["step"]
     if fresh and row[0] and row[1] < FREE_PASSES:
@@ -184,7 +187,8 @@ def _failure(state: dict, name: str, given: dict, what: str, command: str, text:
         row[5] += 1
         return
     row[0] += 1
-    report("transient" if same.temporary(text, group) else "error", row[0], name=group, error=same.error_name(text), changes=_since(state, row[2]))
+    more = {"tests": counts[0]} if counts else {}
+    report("transient" if same.temporary(text, group) else "error", row[0], name=group, times=row[0] + row[1] + row[5], error=same.error_name(text), changes=_since(state, row[2]), **more)
 
 
 def _forget(state: dict, group: str) -> None:
@@ -253,7 +257,7 @@ def ordinal(n: int) -> str:
 
 def fact(f: dict) -> str:
     """What was seen, without advice."""
-    n, name = f["count"], f["name"]
+    n, name = f.get("times", f["count"]), f["name"]
     changes = f.get("changes") or []
     listed = " Changes made meanwhile (last three at most): " + "; ".join(changes) + "." if changes else ""
     if f["kind"] == "error":
@@ -284,9 +288,10 @@ ADVICE = {
 
 
 def note(f: dict) -> str:
+    known = " If this test already failed before your task and is not part of it, go on with your work." if f.get("tests") else ""
     if f["level"] == 1:
-        return f"maemdol: {fact(f)} {ADVICE[f['kind']]}"
+        return f"maemdol: {fact(f)} {ADVICE[f['kind']]}{known}"
     return (
         f"maemdol: {fact(f)} You were told about this before. If the person asked for these repetitions, or something has moved forward that this count cannot see, go on. "
-        "If not, stop trying and tell the person what you tried, what stayed the same, what you think the cause is, and what you need from them. Do not present the task as done."
+        "If not, stop trying and tell the person what you tried, what stayed the same, what you think the cause is, and what you need from them. Do not present the task as done." + known
     )

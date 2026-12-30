@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "maemdol"
-version = "0.1.0"
+version = "0.1.1"
 description = "Claude Code hooks that notice when an agent is going round in circles and tell it so."
 readme = "README.md"
 authors = [{ name = "Hyeon-Joong Kim" }]
