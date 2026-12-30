@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "maemdol"
+version = "0.1.0"
+description = "Claude Code hooks that notice when an agent is going round in circles and tell it so."
+readme = "README.md"
+authors = [{ name = "Hyeon-Joong Kim" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["agents", "claude-code", "hooks", "loop-detection", "developer-tools"]
+classifiers = ["Intended Audience :: Developers", "Programming Language :: Python :: 3", "Topic :: Software Development"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-xdist>=3"]
+
+[project.scripts]
+maemdol = "maemdol.cli:main"
+
+[project.urls]
+Source = "https://github.com/hyeonjoong/maemdol"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "examples", "docs", "README.md", "README.ko.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 200
+lint.select = ["E", "F", "I", "B", "UP", "W"]
